@@ -400,13 +400,14 @@ impl Relay {
         let mut ping = tokio::time::interval(PING_EVERY);
         let expiry = Instant::now() + limits.code_ttl;
         // Nothing is read until a token holder has paired, so strangers cannot make us buffer data.
+        // The heartbeat is a pong because it gets no answer: closing with unread data loses the reason.
         loop {
             tokio::select! {
                 r = &mut paired => {
                     r.ok()?;
                     break;
                 }
-                _ = ping.tick() => deliver(socket, Message::Ping(Bytes::new())).await?,
+                _ = ping.tick() => deliver(socket, Message::Pong(Bytes::new())).await?,
                 _ = tokio::time::sleep_until(expiry) => return Some("the code expired"),
             }
         }

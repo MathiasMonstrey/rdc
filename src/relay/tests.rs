@@ -455,3 +455,17 @@ async fn a_repeated_client_address_header_is_not_trusted() {
         mcp_request(&url, MCP_TOKEN, "192.0.2.7", "tools/list", json!({})).header("cf-connecting-ip", "192.0.2.8");
     assert_eq!(twice.send().await.unwrap().status(), 403);
 }
+
+#[tokio::test]
+async fn a_waiting_share_is_never_asked_to_answer() {
+    use futures::StreamExt;
+    let url = relay(Limits { code_ttl: Duration::from_millis(200), ..Default::default() }).await;
+    let (mut ws, _) = hostile_share(&url).await;
+    let mut seen = vec![];
+    while let Some(Ok(msg)) = ws.next().await {
+        assert!(!msg.is_ping());
+        seen.push(msg);
+    }
+    assert!(seen.iter().any(|m| m.is_pong()));
+    assert!(seen.iter().any(|m| m.to_text().is_ok_and(|t| t.contains("the code expired"))));
+}
