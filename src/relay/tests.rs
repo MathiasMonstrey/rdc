@@ -346,7 +346,7 @@ async fn the_landing_page_offers_the_program_and_nothing_else() {
     assert!(page.headers()["content-security-policy"].to_str().unwrap().starts_with("default-src 'none'"));
     let html = page.text().await.unwrap();
     assert!(!html.contains("{{") && !html.contains(TOKEN));
-    let path = html.split("href=\"").nth(1).unwrap().split('"').next().unwrap();
+    let path = html.split('"').find(|s| s.ends_with("/rdc.exe")).unwrap();
     assert_eq!(reqwest::get(format!("{url}{path}?x=1")).await.unwrap().status(), 404);
     let program = reqwest::get(format!("{url}{path}")).await.unwrap();
     assert!(program.headers()["cache-control"].to_str().unwrap().contains("immutable"));
@@ -468,4 +468,22 @@ async fn a_waiting_share_is_never_asked_to_answer() {
     }
     assert!(seen.iter().any(|m| m.is_pong()));
     assert!(seen.iter().any(|m| m.to_text().is_ok_and(|t| t.contains("the code expired"))));
+}
+
+#[tokio::test]
+async fn the_landing_page_follows_the_browser_language() {
+    let url = relay(Limits::default()).await;
+    for (path, accept, expected) in [
+        ("/", "nl", "nl"),
+        ("/", "nl-BE,nl;q=0.9,en;q=0.8", "nl"),
+        ("/", "en-US,en;q=0.9,nl;q=0.8", "en"),
+        ("/", "", "en"),
+        ("/en", "nl", "en"),
+        ("/nl", "en", "nl"),
+    ] {
+        let req = reqwest::Client::new().get(format!("{url}{path}")).header("accept-language", accept);
+        let html = req.send().await.unwrap().text().await.unwrap();
+        assert!(html.contains(&format!("<html lang=\"{expected}\">")), "{path} {accept}");
+        assert!(!html.contains("{{") && html.contains("/rdc.exe"));
+    }
 }

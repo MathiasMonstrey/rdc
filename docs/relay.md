@@ -30,7 +30,7 @@ A build with `RDC_DEFAULT_RELAY=https://relay.example.com` in its environment st
 when it is run without arguments, for example by double-clicking `rdc.exe`. CI takes the value
 from the repository variable of the same name.
 
-`--download rdc.exe` adds a page at `/` where the person at that machine can get the program.
+`--download rdc.exe` adds a page at `/` where the person at that machine can get the program, in Dutch or English.
 
 ## claude.ai and other hosted agents
 

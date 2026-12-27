@@ -154,9 +154,7 @@ fn router(mut settings: Settings, own_url: &str) -> Result<Router> {
 fn landing(program: Vec<u8>) -> Router {
     let sha: String = TokenHash::of(&program).0.iter().map(|b| format!("{b:02x}")).collect();
     let size = format!("{:.0}", program.len() as f64 / 1e6);
-    let page = include_str!("landing.html").replace("{{SHA256}}", &sha).replace("{{SIZE}}", &size);
     let path = format!("/{}/rdc.exe", &sha[..16]);
-    let page = page.replace("{{PATH}}", &path);
     let program = Bytes::from(program);
     let common = [
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
@@ -172,25 +170,44 @@ fn landing(program: Vec<u8>) -> Router {
         (header::CONTENT_TYPE, "application/vnd.microsoft.portable-executable"),
         (header::CONTENT_DISPOSITION, "attachment; filename=\"rdc.exe\""),
     ];
-    let page = ([(header::CACHE_CONTROL, "no-store")], common.clone(), Html(page));
-    Router::new().route("/", get(move || async move { page })).route(
-        &path,
-        get(move |uri: Uri| async move {
-            // A query string would give every request its own cache entry.
-            if uri.query().is_some() {
-                return StatusCode::NOT_FOUND.into_response();
-            }
-            (common, file, program).into_response()
-        }),
-    )
+    let page = |html: &str| {
+        let html = html.replace("{{SHA256}}", &sha).replace("{{SIZE}}", &size).replace("{{PATH}}", &path);
+        ([(header::CACHE_CONTROL, "no-store")], common.clone(), Html(html))
+    };
+    let (en, nl) = (page(include_str!("landing.html")), page(include_str!("landing.nl.html")));
+    let by_language = {
+        let (en, nl) = (en.clone(), nl.clone());
+        move |h: HeaderMap| async move { if prefers_dutch(&h) { nl } else { en } }
+    };
+    Router::new()
+        .route("/", get(by_language))
+        .route("/en", get(move || async move { en }))
+        .route("/nl", get(move || async move { nl }))
+        .route(
+            &path,
+            get(move |uri: Uri| async move {
+                // A query string would give every request its own cache entry.
+                if uri.query().is_some() {
+                    return StatusCode::NOT_FOUND.into_response();
+                }
+                (common, file, program).into_response()
+            }),
+        )
+}
+
+/// Browsers list their languages in order of preference.
+fn prefers_dutch(headers: &HeaderMap) -> bool {
+    let languages = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let first = languages.split([',', ';', '-']).next().unwrap_or_default();
+    first.trim().eq_ignore_ascii_case("nl")
 }
 
 /// The proxy accepts plain HTTP too; refuse it before a token can be used that way.
 async fn require_tls(req: Request, next: Next) -> Response {
     if req.headers().get("x-forwarded-proto").is_some_and(|p| p != "https") {
         let host = req.headers().get(header::HOST).and_then(|h| h.to_str().ok());
-        if let (Some(host), "/", &Method::GET) = (host, req.uri().path(), req.method()) {
-            return Redirect::permanent(&format!("https://{host}/")).into_response();
+        if let (Some(host), path @ ("/" | "/en" | "/nl"), &Method::GET) = (host, req.uri().path(), req.method()) {
+            return Redirect::permanent(&format!("https://{host}{path}")).into_response();
         }
         return error_response(&RdcError::Forbidden("use https".into()));
     }

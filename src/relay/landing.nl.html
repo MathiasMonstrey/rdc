@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Hulp bij deze computer</title>
+<style>
+body{margin:0;background:#dfeaee;color:#12343b;font:18px/1.55 "Segoe UI",system-ui,sans-serif}
+main{max-width:620px;margin:0 auto;padding:48px 24px}
+h1{font-size:34px;line-height:1.15;margin:0 0 12px}
+a.get{display:inline-block;margin:16px 0 4px;padding:14px 26px;border-radius:8px;background:#0b6bcb;color:#fff;font-weight:600;text-decoration:none}
+a.get:focus-visible{outline:3px solid #12343b;outline-offset:3px}
+ol{padding-left:24px}li{margin:10px 0}
+.stop{margin-top:32px;padding:16px 20px;border-radius:8px;background:#ffc93c}
+.lang{float:right}small{color:#4d6a70}code{font-size:13px;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<a class="lang" href="/en" lang="en" hreflang="en">English</a>
+<h1>Hulp bij deze computer</h1>
+<p>Met dit kleine programma kan degene die je helpt deze computer zien en bedienen zolang het open staat. Er wordt niets geïnstalleerd.</p>
+<a class="get" href="{{PATH}}" download>Downloaden voor Windows</a><br>
+<small>rdc.exe, {{SIZE}} MB</small>
+<ol>
+<li>Sluit alles wat privé is, zoals je bank en je e-mail.</li>
+<li>Open het gedownloade bestand. Toont Windows een blauwe waarschuwing? Kies dan <b>Meer informatie</b> en daarna <b>Toch uitvoeren</b>. Het programma is niet digitaal ondertekend, dus Windows herkent het niet.</li>
+<li>Lees de code in het zwarte venster voor aan degene die je helpt.</li>
+<li>Sluit het zwarte venster om te stoppen. De computer kan dan meteen niet meer bediend worden.</li>
+</ol>
+<p class="stop"><b>Heeft een onbekende je hierheen gestuurd?</b> Sluit deze pagina. Ga alleen verder met iemand die je kent en die bij je is of die je zelf hebt gebeld.</p>
+<p><small>Bestandscontrole (SHA-256):<br><code>{{SHA256}}</code><br>
+Vrije software (GPL-3.0): <a href="https://github.com/MathiasMonstrey/rdc/tree/feat/relay">broncode</a></small></p>
+</main>
+</body>
+</html>
