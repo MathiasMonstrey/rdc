@@ -98,7 +98,7 @@ fn tools() -> Vec<Tool> {
 impl ServerHandler for HostedMcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("rdc", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new("rdc", env!("CARGO_PKG_VERSION")).with_title("Laptop Help"))
             .with_instructions(
                 "You control someone's computer through rdc, usually to help fix a problem. Ask the user for the \
                  code shown on that computer, call `connect`, and pass the key it returns to every other tool. \

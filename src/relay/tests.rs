@@ -487,3 +487,12 @@ async fn the_landing_page_follows_the_browser_language() {
         assert!(!html.contains("{{") && html.contains("/rdc.exe"));
     }
 }
+
+#[tokio::test]
+async fn mcp_announces_a_readable_title() {
+    let url = relay(Limits::default()).await;
+    let client = json!({ "name": "test", "version": "0" });
+    let params = json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client });
+    let init = mcp(&url, "initialize", params).await;
+    assert_eq!(init["result"]["serverInfo"]["title"], "Laptop Help");
+}
