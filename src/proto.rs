@@ -349,6 +349,18 @@ impl RdcError {
     }
 }
 
+/// `POST /v1/pair` on an `rdc relay`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairRequest {
+    pub code: String,
+}
+
+/// The session's desktop routes live under `/s/<session>/v1/`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairResponse {
+    pub session: String,
+}
+
 /// JSON body used for every non-2xx response.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApiError {

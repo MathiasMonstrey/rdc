@@ -3,7 +3,7 @@
 
 use super::audit::{Audit, Entry, sha256_hex, tail};
 use super::auth::{Allowlist, Auth, HostAllow, Identify};
-use super::{AppState, routes};
+use super::{AppState, DaemonGate, routes};
 use crate::config::{AuditConfig, ResolvedGrant};
 use crate::desktop::Desktop;
 use crate::proto::*;
@@ -24,16 +24,22 @@ use tower::ServiceExt;
 
 /// Records what the daemon was asked to do, and reports whatever windows a test installs.
 #[derive(Default)]
-struct FakeDesktop {
+pub struct FakeDesktop {
     actions: Mutex<Vec<String>>,
     windows: Mutex<Vec<Window>>,
     /// How many times the window list was read; the default `focused_window` goes through it.
     window_queries: AtomicUsize,
     /// Make every window lookup fail, as a backend with no window support would.
     windows_fail: AtomicBool,
+    /// Never answer a screenshot, as a capture backend waiting on a dialog would.
+    pub capture_hangs: AtomicBool,
 }
 
 impl FakeDesktop {
+    pub fn actions(&self) -> Vec<String> {
+        self.actions.lock().unwrap().clone()
+    }
+
     /// Stand in for an application with a hostile name: control characters that would rewrite
     /// the audit file or the terminal reading it.
     fn focus_a_window_titled(&self, app: &str, title: &str) {
@@ -61,6 +67,9 @@ impl Desktop for FakeDesktop {
         }])
     }
     async fn screenshot(&self, req: ScreenshotReq) -> Result<Screenshot> {
+        if self.capture_hangs.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
         Ok(Screenshot {
             format: req.format,
             width: 720,
@@ -152,8 +161,10 @@ fn harness_cfg(name: &str, window_titles: bool) -> Harness {
     )
     .unwrap();
     let desktop = Arc::new(FakeDesktop::default());
-    let state = AppState { desktop: desktop.clone(), auth: Arc::new(auth), audit: Arc::new(audit) };
-    Harness { app: routes::router(state), desktop, audit_path }
+    let audit = Arc::new(audit);
+    let gate = DaemonGate { auth: Arc::new(auth), audit: audit.clone() };
+    let state = AppState { desktop: desktop.clone(), audit };
+    Harness { app: routes::router(state, gate), desktop, audit_path }
 }
 
 async fn call(

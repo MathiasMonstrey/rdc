@@ -48,6 +48,10 @@ TLS: the tailnet's WireGuard layer provides encryption and the identity.
 - The macOS build needs Screen Recording and Accessibility permissions. Grant them only to a
   signed bundle you built or verified; see `scripts/macos`.
 
+**Relay.** `rdc share` and `rdc relay` do not use Tailscale. Access needs both the relay token and
+a one-time code from the shared machine. The relay host and its TLS proxy are trusted: they can
+read and alter the traffic. See `docs/relay.md`.
+
 **Audit.** Every request and rejection is appended to a JSON-lines audit log (mode 0600, size
 rotated) with a timestamp, the caller's identity, an action summary, the focused window's
 `app: title` at the moment of the request, the outcome and timing, and for screenshots the

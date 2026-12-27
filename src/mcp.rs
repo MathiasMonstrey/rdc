@@ -5,11 +5,12 @@
 
 use crate::desktop::Desktop;
 use crate::proto::*;
+use crate::relay::PairedDesktop;
 use crate::view::ViewMap;
 use base64::Engine;
 use rmcp::{
     ErrorData, ServerHandler,
-    handler::server::wrapper::Parameters,
+    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerInfo},
     tool, tool_handler, tool_router,
 };
@@ -31,6 +32,15 @@ pub struct RdcServer {
     /// Tools run one at a time so a burst of calls keeps its order and view mapping.
     ops: Arc<tokio::sync::Mutex<()>>,
     max_edge: u32,
+    /// Present when the target is chosen at run time by a pairing code.
+    relay: Option<Arc<PairedDesktop>>,
+    tool_router: ToolRouter<Self>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ConnectParams {
+    /// The code `rdc share` shows on the computer to control, e.g. "4827-1935".
+    pub code: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -152,13 +162,36 @@ fn parse_button(b: &Option<String>) -> Result<MouseButton, ErrorData> {
 #[tool_router]
 impl RdcServer {
     pub fn new(desktop: Arc<dyn Desktop>, target: String, max_edge: Option<u32>) -> Self {
+        let mut tool_router = Self::tool_router();
+        tool_router.remove_route("connect");
         Self {
             desktop,
             target,
             view: Arc::new(Mutex::new(None)),
             ops: Arc::new(tokio::sync::Mutex::new(())),
             max_edge: max_edge.unwrap_or(DEFAULT_MAX_EDGE),
+            relay: None,
+            tool_router,
         }
+    }
+
+    pub fn paired(relay: Arc<PairedDesktop>, max_edge: Option<u32>) -> Self {
+        Self {
+            tool_router: Self::tool_router(),
+            relay: Some(relay.clone()),
+            ..Self::new(relay, "the connected computer".into(), max_edge)
+        }
+    }
+
+    #[tool(
+        description = "Connect to a computer running `rdc share`, using the code on its screen. Ask the user for the code; never guess one. Codes work once. Replaces any current connection."
+    )]
+    async fn connect(&self, Parameters(p): Parameters<ConnectParams>) -> Result<CallToolResult, ErrorData> {
+        let _op = self.ops.lock().await;
+        let relay = self.relay.as_ref().ok_or_else(|| err("this server has a fixed target"))?;
+        relay.pair(&p.code).await.map_err(err)?;
+        *self.view.lock().await = None;
+        Ok(CallToolResult::success(vec![ContentBlock::text("connected; take a screenshot next")]))
     }
 
     async fn take(&self, display: DisplayTarget, max: u32) -> Result<(Screenshot, ViewMap), ErrorData> {
@@ -345,13 +378,17 @@ impl RdcServer {
     }
 }
 
-#[tool_handler]
+#[tool_handler(router = self.tool_router)]
 impl ServerHandler for RdcServer {
     fn get_info(&self) -> ServerInfo {
+        let first = match self.relay {
+            Some(_) => "First ask the user for the code shown by `rdc share` and pass it to `connect`. ",
+            None => "",
+        };
         ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("rdc", env!("CARGO_PKG_VERSION")))
             .with_instructions(format!(
-                "You control the desktop of `{}` through rdc. Take a screenshot first, read the \
+                "You control the desktop of `{}` through rdc. {first}Take a screenshot first, read the \
                  image, then act. All x/y you pass are PIXELS IN THE MOST RECENT SCREENSHOT \
                  (not desktop points); rdc converts them. Most actions return a fresh screenshot \
                  so you can verify the result; pass then_screenshot=false to skip it. Use `key` \
@@ -362,8 +399,15 @@ impl ServerHandler for RdcServer {
 }
 
 pub async fn run(desktop: Arc<dyn Desktop>, target: String, max_edge: Option<u32>) -> anyhow::Result<()> {
+    serve_stdio(RdcServer::new(desktop, target, max_edge)).await
+}
+
+pub async fn run_paired(relay: Arc<PairedDesktop>, max_edge: Option<u32>) -> anyhow::Result<()> {
+    serve_stdio(RdcServer::paired(relay, max_edge)).await
+}
+
+async fn serve_stdio(server: RdcServer) -> anyhow::Result<()> {
     use rmcp::ServiceExt;
-    let server = RdcServer::new(desktop, target, max_edge);
     let service = server.serve(rmcp::transport::stdio()).await?;
     service.waiting().await?;
     Ok(())

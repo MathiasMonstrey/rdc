@@ -50,6 +50,14 @@ this node's identity, permission state, displays with geometry, a timed test scr
 count, whether input initialises, the configured grants, and the audit log path. Exits non-zero if something needed for serving is missing.
 `--request-permissions` (macOS) triggers the Screen Recording and Accessibility prompts.
 
+### `rdc share --relay URL`
+
+Offer this machine through a relay until the command is closed. See [Relay](relay.md).
+
+### `rdc relay [--bind ADDR:PORT]`
+
+Run the relay (default `127.0.0.1:7780`). Needs `RDC_RELAY_TOKEN`.
+
 ## Client side
 
 All coordinates are **logical desktop points** in the virtual desktop that spans every monitor.
@@ -91,7 +99,7 @@ Examples: `cmd+shift+4`, `ctrl+c`, `alt+f4`, `enter`, `ctrl+plus`, `+`.
 
 ## MCP server
 
-### `rdc mcp [--target T] [--max PX]`
+### `rdc mcp [--target T | --relay URL] [--max PX]`
 
 Serve MCP over stdio for an agent. `--max` sets the longest screenshot edge sent to the model
 (default 1568). See [MCP tools](mcp.md).

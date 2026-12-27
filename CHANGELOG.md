@@ -5,6 +5,11 @@ builds the GitHub release body from the matching `## <version>` section.
 
 ## Unreleased
 
+### Added
+- **Control a machine without Tailscale.** `rdc share` connects out to a self-hosted `rdc relay`
+  and shows a one-time code; `rdc mcp --relay URL` gives the agent a `connect` tool that takes
+  it. See `docs/relay.md`.
+
 ## 0.5.0 — 2026-10-07
 
 ### Changed

@@ -6,6 +6,7 @@ mod mcp;
 mod permissions;
 mod privdrop;
 mod proto;
+mod relay;
 mod server;
 mod service;
 mod tailscale;
@@ -13,10 +14,10 @@ mod view;
 mod viewer;
 
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use desktop::{Desktop, local::LocalDesktop, remote::RemoteDesktop};
 use proto::*;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -32,8 +33,9 @@ struct Cli {
     /// Append logs to this file instead of stderr (used by the Windows scheduled task).
     #[arg(long, global = true, env = "RDC_LOG_FILE")]
     log_file: Option<PathBuf>,
+    /// Without a command, builds that have a default relay run `share`.
     #[command(subcommand)]
-    cmd: Cmd,
+    cmd: Option<Cmd>,
 }
 
 #[derive(Subcommand)]
@@ -87,6 +89,22 @@ enum Cmd {
         /// Longest screenshot edge in pixels sent to the agent (default 1568).
         #[arg(long)]
         max: Option<u32>,
+        /// Use an `rdc relay` instead of --target; the agent connects with a pairing code.
+        /// Needs the relay's token in RDC_RELAY_TOKEN.
+        #[arg(long, env = "RDC_RELAY")]
+        relay: Option<String>,
+    },
+    /// Let someone control this machine through a relay until this command is closed.
+    Share {
+        /// Relay URL, e.g. `https://relay.example.com`. Optional in builds with a default relay.
+        #[arg(long, env = "RDC_RELAY")]
+        relay: Option<String>,
+    },
+    /// Run the relay that joins `rdc share` with `rdc mcp --relay`. Needs a secret of at least
+    /// 32 characters in RDC_RELAY_TOKEN. Speaks plain HTTP: put a TLS proxy in front of it.
+    Relay {
+        #[arg(long, default_value = "127.0.0.1:7780")]
+        bind: SocketAddr,
     },
     /// Check this machine's readiness to serve or to reach tailscaled.
     Doctor {
@@ -226,7 +244,21 @@ async fn main() -> Result<()> {
         }
         None => tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).init(),
     }
+    let double_clicked = cli.cmd.is_none();
+    if double_clicked && relay::default_url().is_none() {
+        Cli::command().print_help()?;
+        std::process::exit(2);
+    }
     let result = run(cli).await;
+    if double_clicked {
+        // The console window closes with the process, taking any message with it.
+        if let Err(e) = &result {
+            eprintln!("Error: {e:#}");
+        }
+        println!("Press Enter to close this window.");
+        std::io::stdin().read_line(&mut String::new()).ok();
+        std::process::exit(result.is_err().into());
+    }
     if let Err(e) = &result
         && to_file
     {
@@ -241,7 +273,7 @@ async fn run(cli: Cli) -> Result<()> {
     desktop::local::set_dpi_aware();
     let cfg = config::load()?;
 
-    match cli.cmd {
+    match cli.cmd.unwrap_or(Cmd::Share { relay: None }) {
         Cmd::Serve { bind, port, allow, audit_stream, dev_loopback } => {
             privdrop::refuse_root()?;
             config::enforce_permissions()?;
@@ -304,7 +336,17 @@ async fn run(cli: Cli) -> Result<()> {
             )
             .await
         }
-        Cmd::Mcp { max } => {
+        Cmd::Share { relay } => {
+            privdrop::refuse_root()?;
+            let relay = relay.or_else(relay::default_url).context("pass --relay URL or set RDC_RELAY")?;
+            relay::share::run(&relay, Arc::new(LocalDesktop::new()?), &cfg.serve.audit).await
+        }
+        Cmd::Relay { bind } => relay::server::run(bind, &relay::token_from_env()?).await,
+        Cmd::Mcp { max, relay: Some(url) } => {
+            let desktop = relay::PairedDesktop::new(&url, &relay::token_from_env()?)?;
+            mcp::run_paired(Arc::new(desktop), max).await
+        }
+        Cmd::Mcp { max, relay: None } => {
             let desktop: Arc<dyn Desktop> = match cfg.resolve_target(&cli.target)? {
                 config::TargetKind::Local => Arc::new(LocalDesktop::new()?),
                 config::TargetKind::Url(u) => Arc::new(RemoteDesktop::new(&u)?),
@@ -435,6 +477,8 @@ async fn client(cfg: &config::Config, target: &str, cmd: Cmd) -> Result<()> {
         Cmd::Serve { .. }
         | Cmd::AuditView { .. }
         | Cmd::Mcp { .. }
+        | Cmd::Share { .. }
+        | Cmd::Relay { .. }
         | Cmd::Doctor { .. }
         | Cmd::Service { .. }
         | Cmd::Audit { .. } => {

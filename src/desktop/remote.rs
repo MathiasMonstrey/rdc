@@ -3,6 +3,7 @@
 use super::Desktop;
 use crate::proto::*;
 use async_trait::async_trait;
+use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use reqwest::{Client, Response, StatusCode};
 use std::time::Duration;
 
@@ -16,11 +17,28 @@ pub const H_SIZE: &str = "x-rdc-size";
 
 impl RemoteDesktop {
     pub fn new(base_url: &str) -> Result<Self> {
+        Self::build(base_url, None)
+    }
+
+    /// A target that wants `Authorization: Bearer`, i.e. a session on an `rdc relay`.
+    pub fn with_token(base_url: &str, token: &str) -> Result<Self> {
+        Self::build(base_url, Some(token))
+    }
+
+    fn build(base_url: &str, token: Option<&str>) -> Result<Self> {
         let base = base_url.trim_end_matches('/').to_string();
         if !base.starts_with("http://") && !base.starts_with("https://") {
             return Err(RdcError::BadRequest(format!("target url must start with http:// or https://, got {base:?}")));
         }
+        let mut headers = HeaderMap::new();
+        if let Some(t) = token {
+            let mut v = HeaderValue::from_str(&format!("Bearer {t}"))
+                .map_err(|_| RdcError::BadRequest("token contains characters not allowed in a header".into()))?;
+            v.set_sensitive(true);
+            headers.insert(AUTHORIZATION, v);
+        }
         let http = Client::builder()
+            .default_headers(headers)
             .timeout(Duration::from_secs(30))
             .connect_timeout(Duration::from_secs(5))
             .build()
@@ -61,8 +79,17 @@ impl RemoteDesktop {
     }
 
     async fn post_json<B: serde::Serialize>(&self, path: &str, body: &B) -> Result<()> {
+        self.post(path, body).await.map(|_| ())
+    }
+
+    async fn post<B: serde::Serialize>(&self, path: &str, body: &B) -> Result<Response> {
         let resp = self.http.post(self.url(path)).json(body).send().await.map_err(net)?;
-        Self::check(resp).await.map(|_| ())
+        Self::check(resp).await
+    }
+
+    /// Exchange a pairing code for a session (only an `rdc relay` answers this).
+    pub async fn pair(&self, code: &str) -> Result<PairResponse> {
+        self.post("/pair", &PairRequest { code: code.into() }).await?.json().await.map_err(net)
     }
 
     /// The daemon's view of who we are (requires the daemon to accept us).

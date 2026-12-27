@@ -1,5 +1,5 @@
 use super::audit::Entry;
-use super::{AppState, auth};
+use super::{AppState, DaemonGate, auth};
 use crate::desktop::remote::{H_RECT, H_SIZE};
 use crate::proto::*;
 use axum::{
@@ -77,7 +77,7 @@ where
     r
 }
 
-pub fn router(state: AppState) -> Router {
+fn desktop_routes() -> Router<AppState> {
     Router::new()
         .route("/v1/state", get(state_h))
         .route("/v1/screenshot", get(screenshot_h))
@@ -86,8 +86,16 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/whoami", get(whoami_h))
         .route("/health", get(health_h))
         .fallback(not_found_h)
-        .layer(middleware::from_fn_with_state(state.clone(), auth::middleware::<AppState>))
-        .with_state(state)
+}
+
+/// The daemon's routes: every caller is identified by `gate` first.
+pub fn router(state: AppState, gate: DaemonGate) -> Router {
+    desktop_routes().layer(middleware::from_fn_with_state(gate, auth::middleware::<DaemonGate>)).with_state(state)
+}
+
+/// The same routes for a caller that was authenticated elsewhere. Never put this on a listener.
+pub fn router_for(state: AppState, caller: Identity) -> Router {
+    desktop_routes().layer(Extension(caller)).with_state(state)
 }
 
 struct Api<T>(Result<T>);

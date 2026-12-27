@@ -2,10 +2,10 @@
 
 pub mod audit;
 pub mod auth;
-mod routes;
+pub mod routes;
 pub mod stream;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 use crate::config::{AuditConfig, ResolvedGrant};
 use crate::desktop::Desktop;
@@ -19,11 +19,17 @@ pub use auth::Allowlist;
 #[derive(Clone)]
 pub struct AppState {
     pub desktop: Arc<dyn Desktop>,
+    pub audit: Arc<audit::Audit>,
+}
+
+/// State of the middleware that identifies callers before they reach the desktop routes.
+#[derive(Clone)]
+pub struct DaemonGate {
     pub auth: Arc<auth::Auth>,
     pub audit: Arc<audit::Audit>,
 }
 
-impl auth::Gate for AppState {
+impl auth::Gate for DaemonGate {
     fn auth(&self) -> &auth::Auth {
         &self.auth
     }
@@ -130,8 +136,8 @@ pub async fn serve(desktop: Arc<dyn Desktop>, ts: Tailscale, opts: ServeOpts) ->
         tracing::warn!("--dev-loopback: requests from 127.0.0.1 are NOT authenticated");
     }
     let audit = Arc::new(audit);
-    let state = AppState { desktop, auth: Arc::new(auth), audit: audit.clone() };
-    let app = routes::router(state);
+    let gate = DaemonGate { auth: Arc::new(auth), audit: audit.clone() };
+    let app = routes::router(AppState { desktop, audit: audit.clone() }, gate);
     let listener = tokio::net::TcpListener::bind(addr).await.with_context(|| format!("bind {addr}"))?;
     tracing::info!("rdc serving on http://{addr}");
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())

@@ -17,6 +17,7 @@
 - [macOS setup](setup-macos.md)
 - [Linux setup](setup-linux.md)
 - [Windows setup](setup-windows.md)
+- [Relay without Tailscale](relay.md)
 
 # Use
 

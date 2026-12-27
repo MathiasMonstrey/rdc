@@ -17,6 +17,8 @@ for that.
 
 ## Prefer the MCP tools when they are registered
 
+With `--relay`, ask the user for the code shown by `rdc share` and call `connect` first.
+
 Tools: `screenshot`, `displays`, `windows`, `focus`, `mouse_move`, `click`, `drag`, `scroll`,
 `type`, `key`, `clipboard_get`, `clipboard_set`.
 

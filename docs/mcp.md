@@ -57,6 +57,7 @@ pass `false` to skip it when chaining several actions.
 | `key` | `chord`, e.g. `enter`, `cmd+q`, `ctrl+shift+t`; `then_screenshot`† | text (+ image) |
 | `clipboard_get` | | clipboard text |
 | `clipboard_set` | `text` | confirmation |
+| `connect` | `code` shown by `rdc share`; only with `--relay` | confirmation |
 
 `screenshot`, `displays`, `windows` and `clipboard_get` are annotated read-only.
 

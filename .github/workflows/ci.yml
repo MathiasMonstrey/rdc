@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "release/**"]
+    branches: [main, "release/**", "feat/**"]
     tags: ["v*"]
   pull_request:
 
@@ -12,6 +12,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  RDC_DEFAULT_RELAY: ${{ vars.RDC_DEFAULT_RELAY }}
 
 jobs:
   build:

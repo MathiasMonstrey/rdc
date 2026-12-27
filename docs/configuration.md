@@ -304,6 +304,8 @@ already restricts it to the profile's owner and administrators.
 | Variable | Effect |
 |---|---|
 | `RDC_TARGET` | default for `--target` |
+| `RDC_RELAY` | default for `--relay` |
+| `RDC_RELAY_TOKEN` | secret shared by `rdc relay` and `rdc mcp --relay`, at least 32 characters |
 | `RDC_LOG` | log filter, e.g. `debug`, `rdc=debug,hyper=warn` (tracing syntax) |
 | `RDC_INSECURE_CONFIG` | set to `1` to run the daemon even if `config.toml` is writable by others (see [File permissions](#file-permissions)) |
 | `RDC_SIGN_IDENTITY` | macOS: code-signing identity name for `scripts/macos/bundle-and-sign.sh` (default `rdc-dev`) |
