@@ -1,0 +1,56 @@
+# Example for `rdc relay` behind a TLS proxy on the same host; see docs/relay.md.
+# Replace relay.example.com. /etc/rdc-relay/env (root, mode 0600) holds only hashes:
+#   RDC_RELAY_TOKEN_SHA256=...
+#   RDC_RELAY_MCP_TOKEN_SHA256=...
+[Unit]
+Description=rdc relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/rdc-relay/env
+ExecStart=/opt/rdc-relay/rdc relay --bind 127.0.0.1:7780 --client-ip-header cf-connecting-ip --mcp-host relay.example.com --mcp-from 160.79.104.0/21 --mcp-from 153.61.216.0/21 --download /opt/rdc-relay/rdc.exe
+Restart=on-failure
+RestartSec=3
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=64
+LimitNOFILE=4096
+LimitCORE=0
+
+# Loopback only: a break-in here cannot reach other machines
+IPAddressDeny=any
+IPAddressAllow=localhost
+SocketBindDeny=any
+SocketBindAllow=tcp:7780
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateUsers=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+InaccessiblePaths=/etc/rdc-relay
+
+[Install]
+WantedBy=multi-user.target

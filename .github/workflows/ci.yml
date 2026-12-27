@@ -12,7 +12,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
-  RDC_DEFAULT_RELAY: ${{ vars.RDC_DEFAULT_RELAY }}
+  RDC_DEFAULT_RELAY: ${{ secrets.RDC_DEFAULT_RELAY }}
 
 jobs:
   build:
