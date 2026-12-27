@@ -30,7 +30,7 @@ A build with `RDC_DEFAULT_RELAY=https://relay.example.com` in its environment st
 when it is run without arguments, for example by double-clicking `rdc.exe`. CI takes the value
 from the repository secret of the same name.
 
-`contrib/rdc-relay.service` is a locked-down systemd unit for it.
+`contrib/rdc-relay.service` is a locked-down systemd unit for `rdc relay`.
 
 `--download rdc.exe` adds a page at `/` where the person at that machine can get the program, in Dutch or English.
 
