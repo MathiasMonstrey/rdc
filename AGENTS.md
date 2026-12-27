@@ -46,7 +46,7 @@ CLI are clients. The MCP layer converts pixels in the last screenshot to desktop
    pressed even on error.
 7. **`rdc serve` binds only Tailscale addresses.** `--dev-loopback` is the single exception and
    stays loopback-only and unauthenticated by name. `rdc relay` is a separate listener that never
-   touches a desktop; every route on it except `/share` needs the token.
+   touches a desktop; every route on it except `/share` and the download page needs a token.
 8. **Least privilege for helpers.** Anything that stops or kills processes must match the exact
    binary path, command line and user, and must never touch the current process or other rdc
    clients.

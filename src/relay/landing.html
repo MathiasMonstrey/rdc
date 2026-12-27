@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Get help with this computer</title>
+<style>
+body{margin:0;background:#dfeaee;color:#12343b;font:18px/1.55 "Segoe UI",system-ui,sans-serif}
+main{max-width:620px;margin:0 auto;padding:48px 24px}
+h1{font-size:34px;line-height:1.15;margin:0 0 12px}
+a.get{display:inline-block;margin:16px 0 4px;padding:14px 26px;border-radius:8px;background:#0b6bcb;color:#fff;font-weight:600;text-decoration:none}
+a.get:focus-visible{outline:3px solid #12343b;outline-offset:3px}
+ol{padding-left:24px}li{margin:10px 0}
+.stop{margin-top:32px;padding:16px 20px;border-radius:8px;background:#ffc93c}
+small{color:#4d6a70}code{font-size:13px;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<h1>Get help with this computer</h1>
+<p>This small program lets the person helping you see and control this computer while it is open. It does not install anything.</p>
+<a class="get" href="{{PATH}}" download>Download for Windows</a><br>
+<small>rdc.exe, {{SIZE}} MB</small>
+<ol>
+<li>Close anything private, such as banking and email.</li>
+<li>Open the downloaded file. If Windows shows a blue warning, choose <b>More info</b>, then <b>Run anyway</b>. The program is not signed, so Windows does not recognise it.</li>
+<li>Read the code in the black window to the person helping you.</li>
+<li>Close the black window to stop. Control ends immediately.</li>
+</ol>
+<p class="stop"><b>Did a stranger send you here?</b> Close this page. Only continue with someone you know, who is with you or whom you called yourself.</p>
+<p><small>File check (SHA-256):<br><code>{{SHA256}}</code><br>
+Free software (GPL-3.0): <a href="https://github.com/MathiasMonstrey/rdc/tree/feat/relay">source code</a></small></p>
+</main>
+</body>
+</html>

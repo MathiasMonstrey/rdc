@@ -50,13 +50,14 @@ this node's identity, permission state, displays with geometry, a timed test scr
 count, whether input initialises, the configured grants, and the audit log path. Exits non-zero if something needed for serving is missing.
 `--request-permissions` (macOS) triggers the Screen Recording and Accessibility prompts.
 
-### `rdc share --relay URL`
+### `rdc share --relay URL [--clipboard]`
 
 Offer this machine through a relay until the command is closed. See [Relay](relay.md).
 
-### `rdc relay [--bind ADDR:PORT]`
+### `rdc relay [--bind ADDR:PORT] [--client-ip-header NAME] [--mcp-host HOST --mcp-from CIDR...] [--download FILE]`
 
-Run the relay (default `127.0.0.1:7780`). Needs `RDC_RELAY_TOKEN`.
+Run the relay (default `127.0.0.1:7780`). Needs `RDC_RELAY_TOKEN_SHA256`. See
+[Relay](relay.md).
 
 ## Client side
 

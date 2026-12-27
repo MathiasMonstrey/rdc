@@ -99,7 +99,7 @@ impl RemoteDesktop {
 }
 
 fn net(e: reqwest::Error) -> RdcError {
-    RdcError::Backend(format!("http: {e}"))
+    RdcError::Backend(format!("http: {}", e.without_url()))
 }
 
 fn parse_pair<T: std::str::FromStr>(s: &str) -> Option<Vec<T>> {

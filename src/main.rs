@@ -99,12 +99,29 @@ enum Cmd {
         /// Relay URL, e.g. `https://relay.example.com`. Optional in builds with a default relay.
         #[arg(long, env = "RDC_RELAY")]
         relay: Option<String>,
+        /// Also let the other side read and set this machine's clipboard.
+        #[arg(long)]
+        clipboard: bool,
     },
-    /// Run the relay that joins `rdc share` with `rdc mcp --relay`. Needs a secret of at least
-    /// 32 characters in RDC_RELAY_TOKEN. Speaks plain HTTP: put a TLS proxy in front of it.
+    /// Run the relay that joins `rdc share` with `rdc mcp --relay`. Needs the
+    /// SHA-256 of the client token in RDC_RELAY_TOKEN_SHA256. Speaks plain HTTP: put a TLS proxy
+    /// in front of it.
     Relay {
         #[arg(long, default_value = "127.0.0.1:7780")]
         bind: SocketAddr,
+        /// Header in which your proxy reports the client address, e.g. `cf-connecting-ip`. Set it
+        /// only if clients cannot reach the relay without that proxy.
+        #[arg(long)]
+        client_ip_header: Option<String>,
+        /// Serve MCP at `/mcp` for this public host name. Needs RDC_RELAY_MCP_TOKEN_SHA256.
+        #[arg(long, requires = "mcp_from")]
+        mcp_host: Option<String>,
+        /// Network allowed to use `/mcp`, e.g. `192.0.2.0/24`. Repeatable.
+        #[arg(long, requires = "mcp_host")]
+        mcp_from: Vec<relay::Cidr>,
+        /// Windows `rdc.exe` to offer on a landing page at `/`.
+        #[arg(long)]
+        download: Option<PathBuf>,
     },
     /// Check this machine's readiness to serve or to reach tailscaled.
     Doctor {
@@ -220,8 +237,10 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     // enigo logs its own connection attempts at ERROR (we deliberately point unused backends at
     // invalid endpoints); real input failures still surface as returned errors.
-    let filter = tracing_subscriber::EnvFilter::try_new(format!("{},enigo=off", cli.log))
-        .unwrap_or_else(|_| "info,enigo=off".into());
+    // rmcp logs tool errors in full, and those can quote what was typed.
+    let quiet = if matches!(cli.cmd, Some(Cmd::Relay { .. })) { "enigo=off,rmcp=off" } else { "enigo=off" };
+    let filter = tracing_subscriber::EnvFilter::try_new(format!("{},{quiet}", cli.log))
+        .unwrap_or_else(|_| format!("info,{quiet}").into());
     let to_file = cli.log_file.is_some();
     match &cli.log_file {
         Some(p) => {
@@ -273,7 +292,7 @@ async fn run(cli: Cli) -> Result<()> {
     desktop::local::set_dpi_aware();
     let cfg = config::load()?;
 
-    match cli.cmd.unwrap_or(Cmd::Share { relay: None }) {
+    match cli.cmd.unwrap_or(Cmd::Share { relay: None, clipboard: false }) {
         Cmd::Serve { bind, port, allow, audit_stream, dev_loopback } => {
             privdrop::refuse_root()?;
             config::enforce_permissions()?;
@@ -336,12 +355,29 @@ async fn run(cli: Cli) -> Result<()> {
             )
             .await
         }
-        Cmd::Share { relay } => {
+        Cmd::Share { relay, clipboard } => {
             privdrop::refuse_root()?;
             let relay = relay.or_else(relay::default_url).context("pass --relay URL or set RDC_RELAY")?;
-            relay::share::run(&relay, Arc::new(LocalDesktop::new()?), &cfg.serve.audit).await
+            relay::share::run(&relay, Arc::new(LocalDesktop::new()?), &cfg.serve.audit, clipboard).await
         }
-        Cmd::Relay { bind } => relay::server::run(bind, &relay::token_from_env()?).await,
+        Cmd::Relay { bind, client_ip_header, mcp_host, mcp_from, download } => {
+            use relay::{MCP_TOKEN_HASH_ENV, TOKEN_HASH_ENV, TokenHash, server};
+            let need = |name: &str| TokenHash::from_env(name)?.with_context(|| format!("{name} is not set"));
+            let token = need(TOKEN_HASH_ENV)?;
+            let mcp = match mcp_host {
+                Some(host) => Some(server::McpAccess { token: need(MCP_TOKEN_HASH_ENV)?, from: mcp_from, host }),
+                None => None,
+            };
+            if mcp.as_ref().is_some_and(|m| m.token == token) {
+                anyhow::bail!("{TOKEN_HASH_ENV} and {MCP_TOKEN_HASH_ENV} must be different tokens");
+            }
+            let download = match download {
+                Some(p) => Some(std::fs::read(&p).with_context(|| format!("reading {}", p.display()))?),
+                None => None,
+            };
+            let limits = Default::default();
+            server::run(bind, server::Settings { token, mcp, client_ip_header, download, limits }).await
+        }
         Cmd::Mcp { max, relay: Some(url) } => {
             let desktop = relay::PairedDesktop::new(&url, &relay::token_from_env()?)?;
             mcp::run_paired(Arc::new(desktop), max).await

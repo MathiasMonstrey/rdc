@@ -4,12 +4,15 @@
 //! The relay forwards the daemon's own HTTP requests as WebSocket frames, so `rdc share` runs
 //! the same routes, validation and audit log as `rdc serve`.
 
+mod cidr;
 mod client;
+mod mcp;
 pub mod server;
 pub mod share;
 #[cfg(test)]
 mod tests;
 
+pub use cidr::Cidr;
 pub use client::PairedDesktop;
 
 use anyhow::{Context, Result};
@@ -18,9 +21,15 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 pub const TOKEN_ENV: &str = "RDC_RELAY_TOKEN";
+pub const TOKEN_HASH_ENV: &str = "RDC_RELAY_TOKEN_SHA256";
+pub const MCP_TOKEN_HASH_ENV: &str = "RDC_RELAY_MCP_TOKEN_SHA256";
 const MIN_TOKEN_LEN: usize = 32;
 /// Room for a full-resolution multi-monitor PNG.
-const MAX_FRAME: usize = 64 << 20;
+const MAX_FRAME: usize = 32 << 20;
+/// Both ends enforce this, so neither has to trust the other to end a forgotten session.
+const MAX_SESSION: Duration = Duration::from_secs(2 * 3600);
+/// Bounds what parsing a frame from an untrusted peer can allocate.
+const MAX_HEAD: usize = 16 << 10;
 const PING_EVERY: Duration = Duration::from_secs(20);
 /// Either side gives up on a peer that has been silent this long.
 const SILENCE_LIMIT: Duration = Duration::from_secs(60);
@@ -60,7 +69,11 @@ fn encode(head: &impl Serialize, body: &[u8]) -> Vec<u8> {
 
 fn decode<H: DeserializeOwned>(frame: &[u8]) -> Option<(H, &[u8])> {
     let (len, rest) = frame.split_first_chunk::<4>()?;
-    let (head, body) = rest.split_at_checked(u32::from_be_bytes(*len) as usize)?;
+    let len = u32::from_be_bytes(*len) as usize;
+    if len > MAX_HEAD {
+        return None;
+    }
+    let (head, body) = rest.split_at_checked(len)?;
     Some((serde_json::from_slice(head).ok()?, body))
 }
 
@@ -80,6 +93,46 @@ fn check_token(token: &str) -> Result<()> {
         anyhow::bail!("{TOKEN_ENV} must be at least {MIN_TOKEN_LEN} characters");
     }
     Ok(())
+}
+
+/// The relay only ever holds SHA-256 digests; its tokens are random, so a digest reveals nothing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TokenHash([u8; 32]);
+
+impl TokenHash {
+    fn of(token: impl AsRef<[u8]>) -> Self {
+        use sha2::{Digest, Sha256};
+        Self(Sha256::digest(token).into())
+    }
+
+    fn from_hex(s: &str) -> Option<Self> {
+        let s = s.trim();
+        if s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let mut out = [0; 32];
+        for (i, b) in out.iter_mut().enumerate() {
+            *b = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()?;
+        }
+        Some(Self(out))
+    }
+
+    pub fn from_env(name: &str) -> Result<Option<Self>> {
+        match std::env::var(name) {
+            Ok(v) => Self::from_hex(&v).map(Some).with_context(|| format!("{name} must be 64 hex characters")),
+            Err(_) => Ok(None),
+        }
+    }
+}
+
+fn random_hex<const N: usize>() -> String {
+    random::<N>().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn random<const N: usize>() -> [u8; N] {
+    let mut b = [0; N];
+    getrandom::fill(&mut b).expect("the OS random source works");
+    b
 }
 
 /// Screens, keystrokes and the token cross this link, so plain HTTP is for loopback only.

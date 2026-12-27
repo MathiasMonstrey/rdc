@@ -11,7 +11,7 @@ use base64::Engine;
 use rmcp::{
     ErrorData, ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
-    model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerInfo},
+    model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig, Tool},
     tool, tool_handler, tool_router,
 };
 use schemars::JsonSchema;
@@ -32,6 +32,8 @@ pub struct RdcServer {
     /// Tools run one at a time so a burst of calls keeps its order and view mapping.
     ops: Arc<tokio::sync::Mutex<()>>,
     max_edge: u32,
+    /// Send JPEGs whose base64 fits in this many characters, for clients that cap tool results.
+    image_chars: Option<usize>,
     /// Present when the target is chosen at run time by a pairing code.
     relay: Option<Arc<PairedDesktop>>,
     tool_router: ToolRouter<Self>,
@@ -170,9 +172,19 @@ impl RdcServer {
             view: Arc::new(Mutex::new(None)),
             ops: Arc::new(tokio::sync::Mutex::new(())),
             max_edge: max_edge.unwrap_or(DEFAULT_MAX_EDGE),
+            image_chars: None,
             relay: None,
             tool_router,
         }
+    }
+
+    pub fn all_tools() -> Vec<Tool> {
+        Self::tool_router().list_all()
+    }
+
+    pub fn with_image_limit(mut self, chars: usize) -> Self {
+        self.image_chars = Some(chars);
+        self
     }
 
     pub fn paired(relay: Arc<PairedDesktop>, max_edge: Option<u32>) -> Self {
@@ -184,7 +196,8 @@ impl RdcServer {
     }
 
     #[tool(
-        description = "Connect to a computer running `rdc share`, using the code on its screen. Ask the user for the code; never guess one. Codes work once. Replaces any current connection."
+        description = "Connect to a computer running `rdc share`, using the code on its screen. Ask the user for the code; never guess one. Codes work once. Replaces any current connection.",
+        annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn connect(&self, Parameters(p): Parameters<ConnectParams>) -> Result<CallToolResult, ErrorData> {
         let _op = self.ops.lock().await;
@@ -195,11 +208,22 @@ impl RdcServer {
     }
 
     async fn take(&self, display: DisplayTarget, max: u32) -> Result<(Screenshot, ViewMap), ErrorData> {
-        let shot = self
-            .desktop
-            .screenshot(ScreenshotReq { display, format: ImageFormat::Png, max_long_edge: Some(max) })
-            .await
-            .map_err(err)?;
+        let (format, limit) = match self.image_chars {
+            Some(chars) => (ImageFormat::Jpeg, chars),
+            None => (ImageFormat::Png, usize::MAX),
+        };
+        let mut edge = max;
+        let shot = loop {
+            let req = ScreenshotReq { display, format, max_long_edge: Some(edge) };
+            let shot = self.desktop.screenshot(req).await.map_err(err)?;
+            if shot.data.len().div_ceil(3) * 4 <= limit {
+                break shot;
+            }
+            if edge <= 800 {
+                return Err(err("the screenshot is too large to return; capture a single display"));
+            }
+            edge = (edge * 4 / 5).max(800);
+        };
         let map = ViewMap::from_screenshot(&shot);
         *self.view.lock().await = Some(map);
         Ok((shot, map))
@@ -286,7 +310,10 @@ impl RdcServer {
         Ok(CallToolResult::success(vec![ContentBlock::text(serde_json::to_string_pretty(&rows).map_err(err)?)]))
     }
 
-    #[tool(description = "Bring a window to the front by id, app-name substring, or title substring.")]
+    #[tool(
+        description = "Bring a window to the front by id, app-name substring, or title substring.",
+        annotations(read_only_hint = false, destructive_hint = false)
+    )]
     async fn focus(&self, Parameters(p): Parameters<FocusParams>) -> Result<CallToolResult, ErrorData> {
         let _op = self.ops.lock().await;
         let t = match (p.id, p.app, p.title) {
@@ -299,7 +326,10 @@ impl RdcServer {
         self.after(p.then_screenshot, format!("focused {t:?}")).await
     }
 
-    #[tool(description = "Move the mouse pointer to a point (pixels of the last screenshot).")]
+    #[tool(
+        description = "Move the mouse pointer to a point (pixels of the last screenshot).",
+        annotations(read_only_hint = false, destructive_hint = false)
+    )]
     async fn mouse_move(&self, Parameters(p): Parameters<PointParams>) -> Result<CallToolResult, ErrorData> {
         let _op = self.ops.lock().await;
         let (x, y) = self.to_desktop(p.x, p.y).await?;
@@ -307,7 +337,10 @@ impl RdcServer {
         self.after(p.then_screenshot, format!("moved pointer to image ({}, {}) = desktop ({x}, {y})", p.x, p.y)).await
     }
 
-    #[tool(description = "Click at a point (pixels of the last screenshot). button: left|right|middle; count: 1|2|3.")]
+    #[tool(
+        description = "Click at a point (pixels of the last screenshot). button: left|right|middle; count: 1|2|3.",
+        annotations(read_only_hint = false, destructive_hint = true)
+    )]
     async fn click(&self, Parameters(p): Parameters<ClickParams>) -> Result<CallToolResult, ErrorData> {
         let _op = self.ops.lock().await;
         let (x, y) = self.to_desktop(p.x, p.y).await?;
@@ -321,7 +354,10 @@ impl RdcServer {
         .await
     }
 
-    #[tool(description = "Press-drag-release from one point to another (pixels of the last screenshot).")]
+    #[tool(
+        description = "Press-drag-release from one point to another (pixels of the last screenshot).",
+        annotations(read_only_hint = false, destructive_hint = true)
+    )]
     async fn drag(&self, Parameters(p): Parameters<DragParams>) -> Result<CallToolResult, ErrorData> {
         let _op = self.ops.lock().await;
         let from = self.to_desktop(p.x1, p.y1).await?;
@@ -332,7 +368,8 @@ impl RdcServer {
     }
 
     #[tool(
-        description = "Scroll by wheel steps, optionally at a point. Positive dy scrolls down, positive dx scrolls right."
+        description = "Scroll by wheel steps, optionally at a point. Positive dy scrolls down, positive dx scrolls right.",
+        annotations(read_only_hint = false, destructive_hint = false)
     )]
     async fn scroll(&self, Parameters(p): Parameters<ScrollParams>) -> Result<CallToolResult, ErrorData> {
         let _op = self.ops.lock().await;
@@ -346,7 +383,8 @@ impl RdcServer {
 
     #[tool(
         name = "type",
-        description = "Type literal text into the focused window. For Enter, Tab, shortcuts, use `key`."
+        description = "Type literal text into the focused window. For Enter, Tab, shortcuts, use `key`.",
+        annotations(read_only_hint = false, destructive_hint = true)
     )]
     async fn type_text(&self, Parameters(p): Parameters<TypeParams>) -> Result<CallToolResult, ErrorData> {
         let _op = self.ops.lock().await;
@@ -355,7 +393,10 @@ impl RdcServer {
         self.after(p.then_screenshot, format!("typed {n} characters")).await
     }
 
-    #[tool(description = "Press a key or key chord, e.g. enter, escape, cmd+q, ctrl+shift+t, alt+f4, f5.")]
+    #[tool(
+        description = "Press a key or key chord, e.g. enter, escape, cmd+q, ctrl+shift+t, alt+f4, f5.",
+        annotations(read_only_hint = false, destructive_hint = true)
+    )]
     async fn key(&self, Parameters(p): Parameters<KeyParams>) -> Result<CallToolResult, ErrorData> {
         let _op = self.ops.lock().await;
         crate::keys::parse_chord(&p.chord).map_err(|e| ErrorData::invalid_params(e.message().to_string(), None))?;
@@ -380,12 +421,12 @@ impl RdcServer {
 
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for RdcServer {
-    fn get_info(&self) -> ServerInfo {
+    fn get_info(&self) -> ServerConfig {
         let first = match self.relay {
             Some(_) => "First ask the user for the code shown by `rdc share` and pass it to `connect`. ",
             None => "",
         };
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("rdc", env!("CARGO_PKG_VERSION")))
             .with_instructions(format!(
                 "You control the desktop of `{}` through rdc. {first}Take a screenshot first, read the \

@@ -12,11 +12,14 @@ agent ── MCP ──► rdc mcp --relay ── HTTPS + token ──► rdc re
 1. On a server, behind a proxy that terminates TLS and passes WebSockets:
 
    ```sh
-   RDC_RELAY_TOKEN=$(cat token) rdc relay      # 127.0.0.1:7780; --bind to change
+   openssl rand -hex 32 | tr -d '\n' > token                  # stays on the agent's machine
+   RDC_RELAY_TOKEN_SHA256=$(sha256sum < token | cut -d' ' -f1) rdc relay
    ```
 
-   Create the token once with `openssl rand -hex 32`.
-2. Register the agent side with the same `RDC_RELAY_TOKEN` in its environment:
+   It listens on `127.0.0.1:7780`; `--bind` changes that. The relay needs only the hash. If all
+   traffic arrives through a proxy, name its client address header, for example
+   `--client-ip-header cf-connecting-ip`; the limits per address depend on it.
+2. Register the agent side with the token itself as `RDC_RELAY_TOKEN` in its environment:
    `rdc mcp --relay https://relay.example.com`.
 3. On the machine to control: `rdc share --relay https://relay.example.com`.
 4. Give the agent the code. It calls the `connect` tool, then works as usual.
@@ -27,16 +30,40 @@ A build with `RDC_DEFAULT_RELAY=https://relay.example.com` in its environment st
 when it is run without arguments, for example by double-clicking `rdc.exe`. CI takes the value
 from the repository variable of the same name.
 
+`--download rdc.exe` adds a page at `/` where the person at that machine can get the program.
+
+## claude.ai and other hosted agents
+
+A hosted agent cannot run `rdc mcp`, so the relay can serve MCP itself at `/mcp`:
+
+```sh
+RDC_RELAY_MCP_TOKEN_SHA256=... rdc relay --client-ip-header cf-connecting-ip \
+  --mcp-host relay.example.com --mcp-from 160.79.104.0/21 --mcp-from 153.61.216.0/21
+```
+
+- Use a second token. It works on `/mcp` only, and the first one does not work there.
+- `--mcp-from` limits the networks. The ones above are where
+  [Anthropic's connectors](https://platform.claude.com/docs/en/api/ip-addresses) call from; every
+  Anthropic customer shares them, so the token still matters.
+- In claude.ai, add a custom connector for `https://relay.example.com/mcp` with the request header
+  `Authorization: Bearer TOKEN`.
+- `connect` returns a key that every other tool needs, so one conversation cannot use a computer
+  that another one connected to.
+- There are no clipboard tools, and screenshots are JPEGs that fit claude.ai's result limit.
+
 ## Rules
 
-- A code works once and expires after 10 minutes. A session ends after 30 minutes without
-  requests, or when either connection drops. Reconnecting needs a new code.
+- A code works once and expires after 10 minutes. A session ends after 15 minutes without
+  requests, after 2 hours, or when either connection drops. Reconnecting needs a new code.
 - Pairing and every request need the token. A code alone gives no access.
-- `/share` is the only route without a token. At most 16 shares can wait for pairing.
-- A paired client has `view`, `input` and `clipboard`.
+- Ten wrong codes within 10 minutes stop pairing for that token until those 10 minutes have passed.
+- Only `/share` and the download page work without a token. At most 64 shares can wait for
+  pairing, 3 per address (per /48 for IPv6).
+- A paired client has `view` and `input`; `rdc share --clipboard` adds `clipboard`.
 - The shared machine runs the same routes, validation and audit log as `rdc serve`.
 - A request that takes over 20 seconds fails without ending the session. Its action may still
   happen.
+- Replies are limited: 32 MiB for an image, 256 KiB for window lists, 4 KiB for errors.
 
 The relay and any TLS proxy in front of it can read screenshots and keystrokes in transit. The
 relay stores and logs neither.
