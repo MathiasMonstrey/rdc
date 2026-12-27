@@ -270,11 +270,12 @@ async fn main() -> Result<()> {
     }
     let result = run(cli).await;
     if double_clicked {
+        let lang = relay::Lang::detect();
         // The console window closes with the process, taking any message with it.
         if let Err(e) = &result {
-            eprintln!("Error: {e:#}");
+            eprintln!("{}", lang.error(e));
         }
-        println!("Press Enter to close this window.");
+        println!("{}", lang.press_enter());
         std::io::stdin().read_line(&mut String::new()).ok();
         std::process::exit(result.is_err().into());
     }

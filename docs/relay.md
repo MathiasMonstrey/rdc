@@ -24,7 +24,7 @@ agent ── MCP ──► rdc mcp --relay ── HTTPS + token ──► rdc re
 3. On the machine to control: `rdc share --relay https://relay.example.com`.
 4. Give the agent the code. It calls the `connect` tool, then works as usual.
 
-Close `rdc share` to end access.
+Close `rdc share` to end access. Its messages are in Dutch on a Dutch system, otherwise in English.
 
 A build with `RDC_DEFAULT_RELAY=https://relay.example.com` in its environment starts sharing
 when it is run without arguments, for example by double-clicking `rdc.exe`. CI takes the value

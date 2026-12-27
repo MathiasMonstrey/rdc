@@ -11,9 +11,11 @@ pub mod server;
 pub mod share;
 #[cfg(test)]
 mod tests;
+mod text;
 
 pub use cidr::Cidr;
 pub use client::PairedDesktop;
+pub use text::Lang;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
